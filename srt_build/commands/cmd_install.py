@@ -10,6 +10,7 @@ directory holds the flavor built last.
 """
 
 from ..core import run_cmd
+from ..helpers import flavor_postfix, git_describe
 
 
 def add_parser(subparser):
@@ -28,16 +29,6 @@ def add_parser(subparser):
     return ipsg
 
 
-def flavor_postfix(flavor):
-    """-<flavor>-<git describe of the kernel tree>, the image name's
-    end `lava` installs and its jobs boot (helpers.prepare_build_for_flavor)."""
-    postfix = "-" + flavor
-    res, ref = run_cmd(["git", "describe"])
-    if not res:
-        postfix += "-" + ref.strip()
-    return postfix
-
-
 def cmd_install(ctx):
     """Install kernel to specified destination. Returns the exit code
     of the install command: not 0 when a copy failed."""
@@ -47,7 +38,7 @@ def cmd_install(ctx):
     postfix = getattr(ctx.args, "postfix", "") or ""  # lava, round start
     flavor = getattr(ctx.args, "install_flavor", None)  # the install command
     if flavor:
-        postfix = flavor_postfix(flavor)
+        postfix = flavor_postfix(flavor, git_describe())
     cmd = ctx.install[dest]
     cmd = cmd.format(postfix)
     ret, _ = run_cmd(cmd.split(), cwd=ctx.build_path)

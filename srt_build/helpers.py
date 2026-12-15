@@ -468,14 +468,27 @@ def expand_cpus(cpulist):
     return cpus
 
 
+def git_describe():
+    """git describe of the kernel tree (the current directory), "" if
+    it fails."""
+    res, ref = run_cmd(["git", "describe"])
+    return "" if res else ref.strip()
+
+
+def flavor_postfix(fl, describe):
+    """The end of a flavor's image name: -<flavor>-<git describe>, e.g.
+    bbb-image-rt-v6.12.122-rt27. lava installs it and its jobs boot it
+    (kernel_url), `install --flavor` installs it again: one name."""
+    return "-" + fl + ("-" + describe if describe else "")
+
+
 def prepare_build_for_flavor(ctx, fl):
     """Prepare build settings for specific flavor."""
     ctx.args.dest = "lava"
-    ctx.args.postfix = "-" + fl
-    res, ref = run_cmd(["git", "describe"])
-    if not res:
-        ctx.kernel_describe = ref.strip()
-        ctx.args.postfix += "-" + ctx.kernel_describe
+    describe = git_describe()
+    if describe:
+        ctx.kernel_describe = describe
+    ctx.args.postfix = flavor_postfix(fl, describe)
 
 
 def get_testpath(ctx, fl):
