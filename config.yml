@@ -149,8 +149,8 @@ machine_config:
     # Flavors this board can't build (see the configs/rt/config-* comments)
     skip_flavors: [lazy]
     install:
-      default: "scp arch/arm/boot/zImage bbb:/tmp ; scp arch/arm/boot/dts/ti/omap/am335x-boneblack.dtb bbb:/tmp"
-      lava: "scp arch/arm/boot/zImage root@lava:/srv/www/htdocs/artifacts/bbb/bbb-image{}; scp arch/arm/boot/dts/ti/omap/am335x-boneblack.dtb root@lava:/srv/www/htdocs/artifacts/bbb/"
+      default: "scp arch/arm/boot/zImage bbb:/tmp && scp arch/arm/boot/dts/ti/omap/am335x-boneblack.dtb bbb:/tmp"
+      lava: "scp arch/arm/boot/zImage root@lava:/srv/www/htdocs/artifacts/bbb/bbb-image{} && scp arch/arm/boot/dts/ti/omap/am335x-boneblack.dtb root@lava:/srv/www/htdocs/artifacts/bbb/"
 
   c2d:
     hostname: c2d
@@ -186,9 +186,9 @@ machine_config:
     housekeeping_cpus: "0"
     isolcpus: "1-3"
     install:
-      default: "scp arch/arm/boot/zImage rpi3-32:/tmp ; scp arch/arm/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb rpi3-32:/tmp"
-      tftp: "scp arch/arm/boot/zImage root@lava:/srv/tftp/rpi3-32-image ; scp arch/arm/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb lava:/srv/tftp"
-      lava: "scp arch/arm/boot/zImage root@lava:/srv/www/htdocs/artifacts/rpi3-32/rpi3-32-image{} ; scp arch/arm/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb root@lava:/srv/www/htdocs/artifacts/rpi3-32"
+      default: "scp arch/arm/boot/zImage rpi3-32:/tmp && scp arch/arm/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb rpi3-32:/tmp"
+      tftp: "scp arch/arm/boot/zImage root@lava:/srv/tftp/rpi3-32-image && scp arch/arm/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb lava:/srv/tftp"
+      lava: "scp arch/arm/boot/zImage root@lava:/srv/www/htdocs/artifacts/rpi3-32/rpi3-32-image{} && scp arch/arm/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb root@lava:/srv/www/htdocs/artifacts/rpi3-32"
 
   rpi3-64:
     hostname: rpi3-64
@@ -206,6 +206,6 @@ machine_config:
     housekeeping_cpus: "0"
     isolcpus: "1-3"
     install:
-      default: "scp arch/arm64/boot/Image rpi3-64:/tmp ; scp arch/arm64/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb rpi3-64:/tmp"
-      tftp: "scp arch/arm64/boot/Image lava:/srv/tftp/rpi3-64-image ; scp arch/arm64/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb lava:/srv/tftp"
-      lava: "scp arch/arm64/boot/Image root@lava:/srv/www/htdocs/artifacts/rpi3-64/rpi3-64-image{} ; scp arch/arm64/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb root@lava:/srv/www/htdocs/artifacts/rpi3-64"
+      default: "scp arch/arm64/boot/Image rpi3-64:/tmp && scp arch/arm64/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb rpi3-64:/tmp"
+      tftp: "scp arch/arm64/boot/Image lava:/srv/tftp/rpi3-64-image && scp arch/arm64/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb lava:/srv/tftp"
+      lava: "scp arch/arm64/boot/Image root@lava:/srv/www/htdocs/artifacts/rpi3-64/rpi3-64-image{} && scp arch/arm64/boot/dts/broadcom/bcm2837-rpi-3-b-plus.dtb root@lava:/srv/www/htdocs/artifacts/rpi3-64"

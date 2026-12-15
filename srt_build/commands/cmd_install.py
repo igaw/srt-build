@@ -14,7 +14,8 @@ def add_parser(subparser):
 
 
 def cmd_install(ctx):
-    """Install kernel to specified destination."""
+    """Install kernel to specified destination. Returns the exit code
+    of the install command: not 0 when a copy failed."""
     dest = "default"
     if ctx.args.dest:
         dest = ctx.args.dest
@@ -23,4 +24,5 @@ def cmd_install(ctx):
         postfix = ctx.args.postfix
     cmd = ctx.install[dest]
     cmd = cmd.format(postfix)
-    run_cmd(cmd.split(), cwd=ctx.build_path)
+    ret, _ = run_cmd(cmd.split(), cwd=ctx.build_path)
+    return ret

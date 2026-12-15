@@ -59,8 +59,10 @@ def build_flavor(ctx, fl, kernel_config):
     """Build a specific flavor if not skipped.
 
     A failed build stops: its jobs would boot the kernel installed
-    before. ctx.args.built (round start) is the set of flavors
-    built already for the board, each is built once.
+    before. So does a failed install: its jobs would fail at validate
+    (the image is missing) or boot an older one. ctx.args.built
+    (round start) is the set of flavors built already for the board,
+    each is built once.
     """
     if ctx.args.skip_build:
         return
@@ -78,7 +80,8 @@ def build_flavor(ctx, fl, kernel_config):
         raise SystemExit(f"{ctx.hostname} {fl}: build failed, nothing installed")
     if progress:
         progress.installing(ctx.args.machine, fl)
-    cmd_install(ctx)
+    if cmd_install(ctx):
+        raise SystemExit(f"{ctx.hostname} {fl}: install failed, nothing submitted")
     if progress:
         progress.finish(ctx.args.machine, fl)
 

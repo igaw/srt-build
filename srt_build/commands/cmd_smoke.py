@@ -51,7 +51,8 @@ def cmd_smoke(ctx, system_config):
 
     ctx.args.dest = "lava"
     ctx.args.postfix = ""
-    cmd_install(ctx)
+    if cmd_install(ctx):
+        raise SystemExit(f"{ctx.hostname}: install failed, nothing submitted")
 
     with tempfile.TemporaryDirectory() as td:
         job_ctx = load_job_ctx(ctx.job_path + "/boards/" + ctx.hostname + ".yaml")

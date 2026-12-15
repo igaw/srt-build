@@ -219,12 +219,13 @@ def builds(lab, monkeypatch):
     from srt_build.commands import cmd_lava
 
     steps = []
-    lab.fail = None
+    lab.fail = None  # the flavor whose fail_step fails
+    lab.fail_step = "build"
 
     def step(name):
         def run(ctx, *a):
             steps.append((name, ctx.args.flavor, len(lab.submitted)))
-            return 1 if name == "build" and ctx.args.flavor == lab.fail else 0
+            return 1 if name == lab.fail_step and ctx.args.flavor == lab.fail else 0
 
         return run
 
@@ -272,6 +273,16 @@ def test_failed_build_submits_nothing(lab, builds):
     with pytest.raises(SystemExit, match="c2d rt: build failed"):
         start(lab, skip_build=False)
     assert ("install", "rt", 0) not in builds
+    assert lab.submitted == [] and archive.round_ids(str(lab.top)) == []
+
+
+def test_failed_install_submits_nothing(lab, builds):
+    """A kernel not copied to the lab (e.g. ssh: No route to host) stops
+    the round: its jobs would fail at validate with a 404 (round 22)."""
+    lab.fail, lab.fail_step = "rt", "install"
+    with pytest.raises(SystemExit, match="c2d rt: install failed"):
+        start(lab, skip_build=False)
+    assert ("install", "rt", 0) in builds
     assert lab.submitted == [] and archive.round_ids(str(lab.top)) == []
 
 
