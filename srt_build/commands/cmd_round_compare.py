@@ -6,6 +6,16 @@
                                     the one before it
   srt-build round compare --check   exit 1 on a regression
 
+In the worktree of a series with a release prepared by stable-rt-tools
+(`srt prep`: its state in <git common dir>/srt/<series>.json) and
+without rounds given, B is the newest release round of the new release's
+kernel and A the newest of the old one: the release against the one
+before it, whatever ran meanwhile (a repeat batch, a round of another
+series), in any shell and under `srt test`, whose TEST_CHECK runs in the
+worktree. Of a kernel's rounds the newest with all its jobs in the
+archive counts, else the newest. Elsewhere, without a prepared release,
+B is the newest release round.
+
 One line per board, flavor, test and workload both rounds have: the max
 latency in each round, the change, and "regression" where B is above A
 by at least compare-min-percent (40) and compare-min-us (20 us), the
@@ -25,7 +35,7 @@ dashboard of both).
 
 import json
 import os
-
+import subprocess
 import sys
 
 from ..archive import (
@@ -61,8 +71,10 @@ def add_parsers(sub):
     p.add_argument(
         "b",
         nargs="?",
-        help="the round to judge (default: the newest release round; "
-        "A: the round of its kind before it)",
+        help="the round to judge (default: in a series' worktree the round "
+        "of the release srt prep prepared against the one of the release "
+        "before, else the newest release round; A: the round of its kind "
+        "before it)",
     )
     p.add_argument(
         "--check",
@@ -89,6 +101,68 @@ def _with_jobs(archive, kind):
     return sorted(ids, key=lambda r: _started(archive, r))
 
 
+def _archived(archive, rid):
+    """All jobs that count of the round are in the archive."""
+    a = ArchiveApi(round_dir(archive, rid))
+    return all(a.has(j) for j in counted_jobs(load_round(archive, rid)))
+
+
+def kernel_round(archive, kernel):
+    """The newest release round of kernel with all its jobs in the
+    archive, else the newest of kernel; None if it has none."""
+    ids = [
+        r
+        for r in _with_jobs(archive, RELEASE)
+        if load_round(archive, r).get("kernel") == kernel
+    ]
+    whole = [r for r in ids if _archived(archive, r)]
+    return (whole or ids or [None])[-1]
+
+
+SERIES_SUFFIXES = ("-patches", "-rebase", "-next")
+
+
+def _git(path, *args):
+    out = subprocess.run(
+        ["git", "-C", path, *args], capture_output=True, text=True, check=False
+    )
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def srt_release(path):
+    """(new tag, old tag) of the release srt prep prepared for the
+    series of the worktree path, from srt's state; None without one."""
+    branch = _git(path, "rev-parse", "--abbrev-ref", "HEAD")
+    common = _git(path, "rev-parse", "--git-common-dir")
+    if not branch or branch == "HEAD" or not common:
+        return None
+    for suffix in SERIES_SUFFIXES:
+        branch = branch.removesuffix(suffix)
+    state = os.path.join(path, common, "srt", f"{branch}.json")
+    try:
+        with open(state) as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict) or not info.get("new_tag"):
+        return None
+    return str(info["new_tag"]), info.get("old_tag") or None
+
+
+def release_rounds(archive, tag, old_tag):
+    """(A, B) of the release srt prep prepared: B the round of tag, A
+    the round of old_tag, else the round before B."""
+    b = kernel_round(archive, tag)
+    if b is None:
+        raise SystemExit(f"no release round of {tag} (srt prep) in {archive}")
+    a = kernel_round(archive, old_tag) if old_tag else None
+    if a is None:
+        a = round_before(archive, b)
+        print(f"no release round of {old_tag or 'the release before'}: round {b} "
+              f"against the round before it, {a}", file=sys.stderr)  # fmt: skip
+    return a, b
+
+
 def round_before(archive, rid):
     """The round of rid's kind with jobs that started last before rid."""
     start = _started(archive, rid)
@@ -100,14 +174,17 @@ def round_before(archive, rid):
     return before[-1]
 
 
-def pick_rounds(archive, a=None, b=None):
+def pick_rounds(archive, a=None, b=None, release=None):
     """(A, B) of the command line: both given, B only (the first
-    argument), or none (the newest release round)."""
+    argument), or none: the release srt prep prepared ((new tag, old
+    tag) in release), else the newest release round."""
     if a is not None and b is not None:
         return parse_round(a), parse_round(b)
     if a is not None:
         b = parse_round(a)
         load_round(archive, b)  # exits if there is none
+    elif release:
+        return release_rounds(archive, *release)
     else:
         ids = _with_jobs(archive, RELEASE)
         if not ids:
@@ -297,7 +374,9 @@ def print_compare(rows, only_a, only_b, a, b, problems, bad, kernels):
 
 def cmd_round_compare(args, system_config, machine_config):
     archive = archive_path(system_config)
-    a, b = pick_rounds(archive, getattr(args, "a", None), getattr(args, "b", None))
+    a, b = getattr(args, "a", None), getattr(args, "b", None)
+    release = srt_release(os.getcwd()) if a is None and b is None else None
+    a, b = pick_rounds(archive, a, b, release)
     min_percent, min_us = thresholds(system_config)
     ra, pa, _ = round_results(archive, a)
     rb, pb, bad = round_results(archive, b)

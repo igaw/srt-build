@@ -160,8 +160,13 @@ nothing.
 without asking (``--notes`` with the release, ``{tag}``, e.g.
 ``v6.12.119-rt25``). ``round wait --report`` waits for the round started
 last and fetches it into the archive; ``round compare --check`` compares
-it with the release round before and decides: only a regression or a
-job not Complete fails it. ``round wait --report`` exits with 1 for the
+the round of the release with the one of the release before and
+decides: only a regression or a job not Complete fails it. It finds the
+release in srt's state (``srt prep``) of the worktree it runs in, as
+``srt test`` runs it, so ``round repeat`` rounds of the release or a
+round of another series meanwhile don't change what is compared; of a
+release's rounds the newest with all its jobs in the archive counts.
+Run by hand in the worktree of the series it compares the same. ``round wait --report`` exits with 1 for the
 known flags (a max latency above 1 ms), which doesn't stop the check.
 
 The phases make the day a round takes safe to interrupt: ``srt test``

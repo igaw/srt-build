@@ -353,8 +353,15 @@ All but `start` run without the kernel tree (`repeat` too).
   B's jobs not Complete or not in the archive, from the archive. Its
   first line names both rounds with their kernels, its last counts the
   regressions. One round: it is B, A the round of B's kind (release or
-  test) with jobs that started last before it; none: the newest
-  release round against the one before. `--check` exits 1 on a
+  test) with jobs that started last before it; none: in the worktree
+  of a series with a release prepared by stable-rt-tools (`srt prep`,
+  its state in `<git common dir>/srt/<series>.json`) the newest
+  release round of the new release's kernel against the newest of the
+  old one's (of a kernel's rounds the newest with all its jobs in the
+  archive; without a round of the old release, the round before B), so
+  a repeat batch or another series' round meanwhile doesn't change
+  what is compared; elsewhere the newest release round against the one
+  before. `--check` exits 1 on a
   regression or a job of B not Complete: problems `round report` flags
   in both rounds alike (a max latency above 1 ms) don't fail it, so it
   is the pass or fail of a release test (stable-rt-tools `srt test`).

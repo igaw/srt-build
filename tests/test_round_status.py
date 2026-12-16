@@ -1,6 +1,7 @@
 """round status, wait and compare, on a fake LAVA."""
 
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,7 @@ def lab(tmp_path, monkeypatch, deleted):
         monkeypatch.setattr(mod.LavaApi, "from_config", classmethod(lambda c, s: lava))
     monkeypatch.setattr(cmd_round_status, "lava_free_gb", lambda c: 30)
     monkeypatch.setattr(archive, "fetch_url", lava_fake.upload)
+    monkeypatch.chdir(tmp_path)  # no series worktree, no srt state
     cfg = {
         "round-archive": str(tmp_path / "rounds"),
         "lava-instance": "lava.test",
@@ -351,6 +353,90 @@ def test_compare_defaults(lab, capsys):
     cfg = {**lab.cfg, "compare-min-percent": "60", "compare-min-us": "20"}
     cmd_round_compare.cmd_round_compare(args, cfg, {})
     assert "no regressions (regression: +60 % and +20 us)" in capsys.readouterr().out
+
+
+def git(path, *args):
+    subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True)
+
+
+def series_worktree(top, series, new, old):
+    """A work area as srt has it: the series' worktree and its -patches
+    worktree, the state of srt prep in the git common dir."""
+    repo = top / "linux"
+    git(top, "init", "-q", "-b", series, str(repo))
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+        "--allow-empty", "-m", "base")  # fmt: skip
+    git(repo, "worktree", "add", "-q", "-b", f"{series}-patches",
+        str(top / f"{series}-patches"))  # fmt: skip
+    (repo / ".git" / "srt").mkdir()
+    state = {"old_tag": old, "new_tag": new, "workflow_branch": series}
+    (repo / ".git" / "srt" / f"{series}.json").write_text(json.dumps(state))
+    return repo
+
+
+def test_srt_release(tmp_path):
+    repo = series_worktree(tmp_path, "v6.12-rt", "v6.12.122-rt27", "v6.12.121-rt26")
+    want = ("v6.12.122-rt27", "v6.12.121-rt26")
+    assert cmd_round_compare.srt_release(str(repo)) == want
+    assert cmd_round_compare.srt_release(str(tmp_path / "v6.12-rt-patches")) == want
+    # another series, no state; not a git tree; a broken state
+    git(repo, "switch", "-q", "-c", "v6.18-rt")
+    assert cmd_round_compare.srt_release(str(repo)) is None
+    assert cmd_round_compare.srt_release(str(tmp_path)) is None
+    (repo / ".git" / "srt" / "v6.12-rt.json").write_text("{")
+    assert cmd_round_compare.srt_release(str(tmp_path / "v6.12-rt-patches")) is None
+
+
+def kernel(lab, rid, tag, missing=()):
+    """Round rid is of kernel tag; the jobs missing not in the archive."""
+    info = archive.load_round(str(lab.top), rid)
+    info["kernel"] = tag
+    archive.save_round(str(lab.top), info)
+    for jid in missing:
+        (lab.top / rid / "jobs" / str(jid) / "job.json").unlink()
+
+
+def test_compare_release_of_srt_test(lab, monkeypatch, capsys):
+    # 21: rt26; 22: rt27 (bbb 60 -> 90); 23, 24: repeats of rt27, 24 not
+    # fetched yet; t1: a test round of rt27; 25: another series
+    rounds(
+        lab,
+        ("21", False, {1: ("bbb", 60), 2: ("c2d", 42)}),
+        ("22", False, {3: ("bbb", 90), 4: ("c2d", 42)}),
+        ("t1", True, {5: ("bbb", 61), 6: ("c2d", 42)}),
+        ("23", False, {7: ("bbb", 61), 8: ("c2d", 42)}),
+        ("24", False, {9: ("bbb", 61), 10: ("c2d", 42)}),
+        ("25", False, {11: ("bbb", 61), 12: ("c2d", 42)}),
+    )
+    for rid, tag in (("21", "v6.12.121-rt26"), ("22", "v6.12.122-rt27"),
+                     ("23", "v6.12.122-rt27"), ("24", "v6.12.122-rt27"),
+                     ("25", "v6.18.2-rt3")):  # fmt: skip
+        kernel(lab, rid, tag, missing=(9,) if rid == "24" else ())
+    kernel(lab, "t1", "v6.12.122-rt27")
+    path = str(lab.top)
+    rel = ("v6.12.122-rt27", "v6.12.121-rt26")
+    # the newest whole round of rt27 against the one of rt26
+    assert cmd_round_compare.pick_rounds(path, release=rel) == ("21", "23")
+    # none whole: the newest, its missing jobs fail the check
+    kernel(lab, "23", "v6.12.122-rt27", missing=(7,))
+    kernel(lab, "22", "v6.12.122-rt27", missing=(3,))
+    assert cmd_round_compare.pick_rounds(path, release=rel) == ("21", "24")
+    # rounds given win
+    assert cmd_round_compare.pick_rounds(path, "22", release=rel) == ("21", "22")
+    assert cmd_round_compare.pick_rounds(path, "21", "25", release=rel) == ("21", "25")
+    # no round of the old release: the round before B
+    rel = ("v6.12.122-rt27", "v6.12.120-rt25")
+    assert cmd_round_compare.pick_rounds(path, release=rel) == ("23", "24")
+    assert "no release round of v6.12.120-rt25" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="no release round of v6.12.123-rt28"):
+        cmd_round_compare.pick_rounds(path, release=("v6.12.123-rt28", None))
+    # from srt's state in the worktree the check runs in
+    tree = series_worktree(lab.top.parent, "v6.18-rt", "v6.18.2-rt3", "v6.12.121-rt26")
+    monkeypatch.chdir(tree)
+    cmd_round_compare.cmd_round_compare(
+        SimpleNamespace(a=None, b=None, check=True), lab.cfg, {}
+    )
+    assert "round 25 against 21: no regressions" in capsys.readouterr().out
 
 
 def test_compare_only_in_one(lab, capsys):
