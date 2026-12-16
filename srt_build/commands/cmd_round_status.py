@@ -13,11 +13,12 @@ and exits with 1 if a job ended not Complete; then `round report`.
 With --batch it waits for the rounds of a batch (round start/repeat
 --count) one after the other, in their order; --report reports each
 round (`round report`, which exports it too) once it has finished,
-while the later ones are still queued, and exits with 1 on problems too. While it waits it
-shows where the round is (progress.py): finished, running and queued
-jobs, the time so far and, from the jobs' durations in earlier rounds,
-about how long is left; on a terminal in one line updated in place,
-else a line when the counts change. --quiet turns that off.
+while the later ones are still queued, and exits with 1 on problems
+too. While it waits it shows where the round is (progress.py):
+finished, running and queued jobs, the time so far and, from the jobs'
+durations in earlier rounds, about how long is left; on a terminal in
+one line updated in place, else a line when the counts change. --quiet
+turns that off.
 
 `round cancel` cancels the jobs of a round, or of every round of a
 batch, which haven't finished, asking first; the rounds stay in the

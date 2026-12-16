@@ -119,6 +119,7 @@ def test_report_without_export(lab, monkeypatch, flag):
 
 def test_report_export_fails(lab, monkeypatch, capsys):
     """VictoriaMetrics away: the report stands, round export later."""
+
     def away(cfg, body):
         raise OSError("connection refused")
 
