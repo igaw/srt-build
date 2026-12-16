@@ -2,6 +2,7 @@
 asking; tested on fakes only (no real Artifactorial or VictoriaMetrics)."""
 
 import io
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -76,9 +77,12 @@ def test_drop_removes_everything(lab):
 
 def test_prune_only_expired_test_rounds(lab, monkeypatch, capsys):
     monkeypatch.setattr(config, "rounds", {"test-retention-days": 30})
+    # fresh, whatever day the tests run (the fake jobs' dates age)
+    info = archive.load_round(str(lab.top), "t3")
+    info["started"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    archive.save_round(str(lab.top), info)
     cmd_round_drop.cmd_round_prune(opts(yes=True), lab.cfg, {})
     assert "no test round older than 30 days" in capsys.readouterr().out
-    info = archive.load_round(str(lab.top), "t3")
     info["started"] = "2026-01-01T00:00:00Z"
     archive.save_round(str(lab.top), info)
     old = archive.load_round(str(lab.top), "12")
