@@ -471,7 +471,9 @@ killer's likely choice (hack job 771); the rounds have no OOM stressors.
 
 ## A reliable setup first: stress-ng classes at 1 ms and above
 
-Status: open (2026-11-21); kind A solved (2026-11-23), kind B open. Before the rounds can judge the RT patches,
+Status: open (2026-11-21); kind A solved (2026-11-23); kind B: the Pis'
+memory and scheduler classes explained as the board's limit
+(2026-11-24, 2026-12-17), the os class's rare peaks open. Before the rounds can judge the RT patches,
 the lab and test setup must be reliable: every high latency explained
 either as the kernel's or as the test's. The stress-ng classes reach
 far higher absolute values than every other test, which raised the
@@ -557,7 +559,11 @@ investigation while repeat rounds run.
    Done for the memory class on rpi3-32 (2026-11-24, v6.12.119-rt25,
    hack jobs 1561-1563) and for memory, scheduler and os on both Pis
    (hack jobs 1564-1568), see "Kind B: the Pi 3's shared memory
-   system" below. Open: the os class's rare peaks.
+   system" below. The memory class on the Pis stays above 1 ms now
+   and then without tlb-shootdown too; hunted again (hack jobs
+   1983/1984, 2026-12-17) and explained as the board's limit, an
+   exception by cause in the sense below. Open: the os class's rare
+   peaks.
 
 Done when, over at least five repeat rounds on one kernel, every board
 and class stays inside its normal range (docs/dashboards.rst) with `t`
@@ -613,7 +619,8 @@ So two effects, both outside the code running on the measured CPU:
   TLB maintenance is broadcast in hardware to every core; a flood of
   broadcast invalidations stalls the others, measured CPU included.
   This is the one stressor of the class that alone reaches about 1 ms,
-  and the likely source of the class runs' peaks.
+  and was taken for the source of the class runs' peaks; it wasn't the
+  only one, see "Without tlb-shootdown" below.
 
 c2d (x86, below 65 us in every class) and bbb (one core, no other core
 to contend with) don't show either. Verdict: neither the test's fault
@@ -664,6 +671,51 @@ rpi3-32 / rpi3-64:
   cause arm32 user alignment-fault reports (`8<--- cut here`),
   `workqueue: Failed to create a worker thread: -EAGAIN` is the thread
   limit during the fork stressors.
+
+**Without tlb-shootdown** (v6.12.122-rt27, December 2026). The memory
+job still went above 1 ms in 3 of 4 rounds on the same kernel (rounds
+22-25): job 1785 rpi3-32 1018 us, 1893 rpi3-32 1095 us, 1960 rpi3-64
+1052 us, all with `-x ...,tlb-shootdown`. The class runs its stressors
+one after the other (`--seq 0 -t 15`), so each peak belongs to one
+stressor, but the job keeps only the histogram, not when the maximum
+came. Hack jobs 1983 (rpi3-32) and 1984 (rpi3-64) ran the class's
+stressors one at a time as the class does (15 s, one instance per CPU,
+`--oom-avoid`, the job's exclusions), measured with rtla timerlat hist
+`-u -P f:98 -a 900`, in 3 full passes and part of a fourth. Thread max
+per pass in us, the top of each board:
+
+| rpi3-32 | | rpi3-64 | |
+|---|---|---|---|
+| bitonicsort | 849 / 509 / 385 / 441 | vm | 99 / 154 / 950 |
+| vm-addr | 805 / 609 / 742 | matrix-3d | 487 / 732 / 387 / 795 |
+| matrix-3d | 740 / 736 / 393 / 655 | vm-addr | 734 / 335 / 575 |
+| vm | 412 / 411 / 617 | mergesort | 568 / 455 / 301 / 568 |
+
+- **No single culprit.** The top is the same group as before (vm,
+  vm-addr, matrix-3d, the sorts: the memory-bandwidth stressors), and
+  one stressor moves by up to a factor of ten from pass to pass (vm
+  on rpi3-64: 99, 154, 950). The class job's peaks above 1 ms are the
+  far end of this band, when a run happens to line up badly.
+- **The one hit above 900 us** (rpi3-64, vm, CPU 3, 950.94 us), rtla's
+  analysis: IRQ latency 47.6 us, timerlat IRQ handler 87.6 us (a few
+  lines of code), stress-ng-vm in the way 362 us (in the kernel on its
+  way back to user space, `do_notify_resume`), an IPI 50.8 us; the
+  remaining 46 % rtla can attribute to nothing. No section with
+  interrupts off, no thread holding the CPU: what a stall on the
+  shared memory system looks like, the same as hack job 1562 above.
+
+Verdict: the Pi 3's memory class above 1 ms is the board's limit, not
+the setup's and not stable-rt's; an explained exception for the
+reliable-setup goal, not a reason to drop more stressors. The
+memory-bandwidth stressors stay: real applications put that load on a
+board. It also shows why the Pi 3 is a poor fit for hard real-time
+work under memory-heavy load: four cores share one small L2 cache and
+slow LPDDR2 with the GPU and USB (and with it the Ethernet), so one
+core streaming through memory delays the real-time path on the others
+by hundreds of microseconds, whatever the kernel does. Read the Pis'
+memory and scheduler results as a check that nothing got worse, not
+as the latency PREEMPT_RT can reach. `round report` keeps flagging
+these jobs above 1 ms; judge them against this section.
 
 ## Board and lab quirks
 
