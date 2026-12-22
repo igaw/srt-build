@@ -80,6 +80,8 @@ time. They are listed in ``~/.config/srt-build/builders.yml``:
       parallel: 2              # kernels at a time (default 1)
       jobs: 10                 # make -j of each (default: its CPUs)
       dir: /srv/srt-build      # the default
+    - host: local              # this machine too
+      jobs: 8                  # its dir: ~/.cache/srt-build
 
 A build host needs ssh, git and podman, and about 20 GB in ``dir``. It
 gets the kernel tree's commits and tags (all of them the first time,
@@ -87,6 +89,11 @@ which takes some minutes, then what is new) and this srt-build, and
 builds in a container with Fedora's compilers
 (``contrib/builder/Containerfile``). The kernels come back and are
 installed from here, so a build host needs no access to the lab.
+
+``host: local`` lets this machine build along with the others: in the same
+container, without ssh, at the lowest priority. It needs podman and the
+space in ``dir`` too. List it last: the first build host's compilers are
+the ones the others must have.
 
 A build host that is off is left out. With none left, with changes in the
 kernel tree that aren't committed, or with ``--local`` the kernels are

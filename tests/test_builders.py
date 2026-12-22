@@ -168,6 +168,30 @@ def test_hosts_left_out(fake, host, tmp_path):
     assert said[-1] == "no build host: building here"
 
 
+def test_local(fake, tmp_path, monkeypatch):
+    """This machine as a build host: no ssh, the lowest priority, the
+    home directory open to the container, beside another host."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(builders.platform, "node", lambda: "desk.example")
+    monkeypatch.setenv("FAKE_HOST", "local")
+    cfg = config(tmp_path, "builders:\n- {host: local, jobs: 8}\n")
+    (here,) = builders.load_builders(cfg)
+    assert (here.name, here.dir) == ("desk", str(tmp_path / "home/.cache/srt-build"))
+    assert builders.usable_builders([here]) == [here]
+    assert here.run("nice") == b"19\n"
+    got = []
+
+    def install(board, flavor, directory):
+        with open(directory + "/arch/boot/Image") as f:
+            got.append(f.read().strip())
+
+    plan = [("c2d", "rt", ["arch/boot/Image"])]
+    builders.build_all([here], plan, install, Progress())
+    assert got == ["c2d rt"] and not (fake / "ssh.log").exists()
+    runs = [r for r in (fake / "podman.log").read_text().splitlines() if r[:3] == "run"]
+    assert len(runs) == 2 and all("label=disable -v" in r for r in runs)
+
+
 def test_build_all(fake, host, tmp_path):
     two = builders.Builder("root@two", str(tmp_path / "two"))
     hosts = builders.usable_builders([host, two])
@@ -189,6 +213,7 @@ def test_build_all(fake, host, tmp_path):
     assert os.listdir(tmp_path / "srv/out") == []
     runs = [r for r in (fake / "podman.log").read_text().splitlines() if "config" in r]
     assert len(runs) == 4 and all("--network none" in r for r in runs)
+    assert not any("label=disable" in r for r in runs)
 
 
 @pytest.mark.parametrize("fails", ["build", "install"])

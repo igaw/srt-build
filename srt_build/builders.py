@@ -8,6 +8,7 @@ not in the repo as it names machines of the lab:
       parallel: 2              # kernels at a time (default 1)
       jobs: 10                 # make -j of each (default: its CPUs)
       dir: /srv/srt-build      # the default
+    - host: local              # this machine too, dir ~/.cache/srt-build
 
 A build host needs ssh, git and podman, no credential of the lab. For a
 round it gets the kernel tree's HEAD and tags (git push into a
@@ -15,7 +16,8 @@ repository of its own, only what it doesn't have yet) and this srt-build
 (tar), and builds each kernel in a container
 (contrib/builder/Containerfile) with srt-build's own config and build
 commands. The image and dtb come back here and are installed from here,
-as for a kernel built here.
+as for a kernel built here. "local" does the same without ssh, at the
+lowest priority: the same container, so the same compilers.
 
 A host that doesn't answer is left out; with none left, or changes in
 the kernel tree that aren't committed, the kernels are built here.
@@ -25,6 +27,7 @@ import contextlib
 import hashlib
 import io
 import os
+import platform
 import queue
 import re
 import shlex
@@ -43,6 +46,7 @@ CONTAINERFILE = "contrib/builder/Containerfile"
 TOOL = ("srt-build", "srt_build", "configs", "config.yml", CONTAINERFILE)
 SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
        "-o", "ServerAliveInterval=15")  # fmt: skip
+LOCAL = "local"
 COMPILERS = ("gcc", "aarch64-linux-gnu-gcc", "arm-linux-gnu-gcc")
 
 
@@ -89,7 +93,7 @@ def load_builders(system_config):
         out.append(
             Builder(
                 host,
-                e.get("dir") or "/srv/srt-build",
+                e.get("dir"),
                 _positive(e, "parallel") or 1,
                 _positive(e, "jobs"),
             )
@@ -129,19 +133,28 @@ def image_name():
 
 
 class Builder:
-    def __init__(self, host, path="/srv/srt-build", parallel=1, jobs=None):
+    def __init__(self, host, path=None, parallel=1, jobs=None):
         self.host = host
-        self.name = host.rpartition("@")[2]
-        self.dir = path.rstrip("/")
+        self.local = host == LOCAL
+        if self.local:
+            self.name = platform.node().partition(".")[0] or LOCAL
+            path = os.path.abspath(os.path.expanduser(path or "~/.cache/srt-build"))
+        else:
+            self.name = host.rpartition("@")[2]
+        self.dir = (path or "/srv/srt-build").rstrip("/")
         self.parallel = parallel
         self.jobs = jobs
         self.tree = None
         self.toolchain = None
 
-    def ssh(self, script, data=None):
+    def run(self, script, data=None):
         """Run a bash script on the host; its stdout as bytes."""
+        if self.local:
+            command = ["nice", "-n", "19", "bash", "-ec", script]
+        else:
+            command = [*SSH, self.host, "bash -ec " + shlex.quote(script)]
         r = subprocess.run(
-            [*SSH, self.host, "bash -ec " + shlex.quote(script)],
+            command,
             input=data,
             stdin=subprocess.DEVNULL if data is None else None,
             capture_output=True,
@@ -162,14 +175,14 @@ class Builder:
         self.tree = tree
         repo, src, tooldir = self.paths()
         self.stop()
-        self.ssh(
+        self.run(
             f"rm -rf {shlex.quote(self.dir)}/out/{shlex.quote(tree)}--*\n"
             f"mkdir -p {shlex.quote(self.dir)}/{{out,trees,tool}}\n"
             f"[ -d {repo} ] || git init -q --bare {repo}"
         )
         self.push()
         ref = shlex.quote(f"refs/srt-build/{tree}")
-        self.ssh(
+        self.run(
             f"git -C {repo} worktree prune\n"
             f"if ! {{ git -C {src} checkout -q --force --detach {ref} &&\n"
             f"        git -C {src} clean -fdxq; }} 2>/dev/null; then\n"
@@ -177,24 +190,41 @@ class Builder:
             f"  git -C {repo} worktree add -q --force --detach {src} {ref}\n"
             f"fi"
         )
-        self.ssh(f"rm -rf {tooldir}; mkdir {tooldir}; tar -C {tooldir} -xf -", tool)
+        self.run(f"rm -rf {tooldir}; mkdir {tooldir}; tar -C {tooldir} -xf -", tool)
         image = image_name()
-        self.ssh(
+        self.run(
             f"podman image exists {image} ||\n"
             f"  podman build --network host -t {image} - <{tooldir}/{CONTAINERFILE}"
         )
         versions = "; ".join(f"{c} --version | head -n 1" for c in COMPILERS)
-        out = self.ssh(f"podman run --rm {image} sh -c {shlex.quote(versions)}")
+        # As build() runs it: a host whose container can't use the
+        # directories is left out here, before a build fails on it.
+        out_dir = shlex.quote(f"{self.dir}/out")
+        check = (
+            f"test -r Makefile && test -w {out_dir} ||"
+            f" {{ echo the container has no access to {out_dir} >&2; exit 1; }}\n"
+            f"{versions}"
+        )
+        check = shlex.quote(check)
+        out = self.run(f"podman run --rm {self.mount()} {image} sh -c {check}")
         self.toolchain = ", ".join(out.decode().split("\n")).strip(", ")
+
+    def mount(self):
+        """podman's options for the directories and the kernel tree."""
+        d = shlex.quote(self.dir)
+        # SELinux (Fedora) keeps a container out of the home directory.
+        selinux = "--security-opt label=disable " if self.local else ""
+        return f"{selinux}-v {d}:{d} -w {self.paths()[1]}"
 
     def push(self):
         """HEAD and the tags the kernel's version comes from. The tags on
         HEAD by force: a release made again has the same tag."""
         tags = _git("tag", "--points-at", "HEAD").split()
         env = {**os.environ, "GIT_SSH_COMMAND": shlex.join(SSH)}
+        repo = f"{self.dir}/linux.git"
         r = subprocess.run(
             ["git", "push", "--quiet", "--no-verify", "--follow-tags",
-             f"{self.host}:{self.dir}/linux.git",
+             repo if self.local else f"{self.host}:{repo}",
              f"+HEAD:refs/srt-build/{self.tree}",
              *(f"+refs/tags/{t}:refs/tags/{t}" for t in tags)],
             capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env,
@@ -205,30 +235,30 @@ class Builder:
     def build(self, board, flavor, files, dest):
         """Build a kernel and copy files (of its build directory) to dest."""
         name = f"{self.tree}--{board}--{flavor}"
-        _, src, tooldir = self.paths()
-        d, out = shlex.quote(self.dir), shlex.quote(f"{self.dir}/out/{name}")
+        tooldir = self.paths()[2]
+        out = shlex.quote(f"{self.dir}/out/{name}")
         tool = f"{tooldir}/srt-build --builddir {out}"
         jobs = f" -j {self.jobs}" if self.jobs else ""
         board, flavor = shlex.quote(board), shlex.quote(flavor)
         steps = f"{tool} config {board} --flavor {flavor} && {tool} build {board}{jobs}"
-        self.ssh(
+        self.run(
             f"rm -rf {out}; mkdir {out}\n"
             f"podman run --rm --network none --hostname srt-build"
             f" --name {shlex.quote('srt-build--' + name)}"
             f" --label {shlex.quote('srt-build.tree=' + self.tree)}"
-            f" -v {d}:{d} -w {src} {image_name()} sh -c {shlex.quote(steps)}"
+            f" {self.mount()} {image_name()} sh -c {shlex.quote(steps)}"
         )
         names = " ".join(shlex.quote(f) for f in files)
         # -h: arch/x86_64/boot/bzImage is a link into arch/x86.
-        data = self.ssh(f"tar -C {out} -chf - {names}")
+        data = self.run(f"tar -C {out} -chf - {names}")
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             tar.extractall(dest, filter="data")
-        self.ssh(f"rm -rf {out}")
+        self.run(f"rm -rf {out}")
 
     def stop(self):
         """End this tree's builds on the host (none: nothing happens)."""
         label = shlex.quote(f"label=srt-build.tree={self.tree}")
-        self.ssh(f"podman ps -aq --filter {label} | xargs -r podman rm -f -t 0")
+        self.run(f"podman ps -aq --filter {label} | xargs -r podman rm -f -t 0")
 
 
 def _prepare_all(hosts, tree, tool):
