@@ -9,5 +9,5 @@ RUN dnf -y --setopt=install_weak_deps=False install \
         gcc gcc-aarch64-linux-gnu gcc-arm-linux-gnu \
         make flex bison bc elfutils-libelf-devel openssl openssl-devel \
         perl-interpreter python3 python3-pyyaml python3-jinja2 \
-        diffutils findutils gawk git-core hostname kmod lzop xz zstd \
+        diffutils findutils gawk git-core hostname kmod lz4 lzop xz xz-lzma-compat zstd \
     && dnf clean all
