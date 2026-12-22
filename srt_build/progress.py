@@ -258,18 +258,32 @@ class BuildProgress:
     with the count and, from build-times.json, about how long is left.
     The builds' own output (make's errors) goes between the lines."""
 
-    def __init__(self, plan, path, out=None):
+    def __init__(self, plan, path, out=None, slots=1, where=""):
+        """slots: kernels built at the same time; where: what goes
+        behind board and flavor in build-times.json, as build hosts take
+        another time than this machine."""
         self.plan = list(plan)  # [(board, flavor)] in build order
+        self.slots = slots
+        self.where = where
         self.path = path
         self.out = out or sys.stdout
-        self.times = load_build_times(path)
+        self.times = {
+            k.removesuffix(where): v
+            for k, v in load_build_times(path).items()
+            if k.endswith(where)
+        }
         self.started = 0
         self.done = []
-        self.t0 = None
+        self.t0 = {}
         self.began = clock()
 
     def say(self, text):
         print(text, file=self.out, flush=True)
+
+    def left(self, builds):
+        """About how long the builds take, None if unknown."""
+        seconds = builds_left(self.times, builds)
+        return None if seconds is None else seconds / self.slots
 
     def announce(self):
         """building 14 kernels, one per board and flavor (about 1h10m):
@@ -283,7 +297,7 @@ class BuildProgress:
             name = flavor if last is None else f"{flavor} ({duration(last)})"
             per_board.setdefault(board, []).append(name)
         text = f"building {len(self.plan)} kernels, one per board and flavor"
-        left = builds_left(self.times, self.plan)
+        left = self.left(self.plan)
         if left is not None:
             text += f" (about {duration(left)})"
         width = max(len(b) for b in per_board) if per_board else 0
@@ -291,21 +305,24 @@ class BuildProgress:
         lines += [f"  {b:{width}}  {', '.join(f)}" for b, f in per_board.items()]
         self.say("\n".join(lines))
 
-    def start(self, board, flavor):
+    def start(self, board, flavor, host=None):
         self.started += 1
         text = f"build {self.started}/{len(self.plan)}: {board} {flavor}"
         last = self.times.get(f"{board} {flavor}")
         if last is not None:
             text += f" (last time {duration(last)})"
+        if host:
+            text += f" on {host}"
         self.say(text)
-        self.t0 = clock()
+        self.t0[board, flavor] = clock()
 
     def installing(self, board, flavor):
         self.say(f"installing {board} {flavor}")
 
     def finish(self, board, flavor):
-        seconds = clock() - (self.t0 if self.t0 is not None else clock())
-        save_build_time(self.path, board, flavor, seconds)
+        t0 = self.t0.pop((board, flavor), None)
+        seconds = clock() - (t0 if t0 is not None else clock())
+        save_build_time(self.path, board, flavor + self.where, seconds)
         self.times[f"{board} {flavor}"] = seconds
         self.done.append((board, flavor))
         text = (
@@ -313,7 +330,7 @@ class BuildProgress:
             f"({len(self.done)} of {len(self.plan)} done"
         )
         rest = [b for b in self.plan if b not in self.done]
-        left = builds_left(self.times, rest)
+        left = self.left(rest)
         if rest and left is not None:
             text += f", about {duration(left)} left"
         self.say(text + ")")

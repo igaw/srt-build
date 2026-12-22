@@ -12,12 +12,14 @@ def add_parser(subparser):
     bpsr.add_argument("machine", help="Target machine")
     bpsr.set_defaults(func=cmd_build)
     bpsr.add_argument("--mods", default=False, action="store_true")
+    bpsr.add_argument("-j", "--jobs", type=int, help="make -j (default: the CPUs)")
     return bpsr
 
 
 def cmd_build(ctx):
     """Build kernel, dtbs, and optionally modules."""
-    cmd = ["-j" + str(multiprocessing.cpu_count()), ctx.target]
+    jobs = "-j" + str(getattr(ctx.args, "jobs", None) or multiprocessing.cpu_count())
+    cmd = [jobs, ctx.target]
     if ctx.target == "uImage":
         cmd.append("LOADADDR={}".format(ctx.loadaddr))
     (ret, _) = run_make(ctx, cmd)
@@ -25,14 +27,14 @@ def cmd_build(ctx):
         error("build failed")
         return ret
     if ctx.dtb:
-        (ret, _) = run_make(ctx, ["-j" + str(multiprocessing.cpu_count()), "dtbs"])
+        (ret, _) = run_make(ctx, [jobs, "dtbs"])
         if ret:
             return ret
     if ctx.dtb_cmd:
         (ret, _) = run_cmd(ctx.dtb_cmd.split(), cwd=ctx.build_path)
 
     if ctx.args.mods:
-        cmd = ["-j" + str(multiprocessing.cpu_count()), "modules"]
+        cmd = [jobs, "modules"]
         (ret, _) = run_make(ctx, cmd)
         if ret:
             error("modules")

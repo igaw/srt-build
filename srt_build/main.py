@@ -187,6 +187,9 @@ def main():  # noqa: C901 (command dispatch, one branch per command)
             args.func(ctx, system_config, kernel_config)
         elif args.func == cmd_smoke.cmd_smoke:
             args.func(ctx, system_config)
+        elif args.func == cmd_build.cmd_build:
+            if args.func(ctx):  # a build host's script must see it
+                sys.exit(1)
         elif args.func == cmd_all.cmd_all:
             args.func(ctx, kernel_config)
         elif hasattr(args, "jobs_cmd"):

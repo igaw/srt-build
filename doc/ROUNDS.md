@@ -114,6 +114,7 @@ test_definitions:
   branch: rt-tests-fixes
   commit: f6a8ad13...        # from the jobs' LAVA results, filled by round report
 kernel: v6.12.117-rt23       # git describe of the kernel tree
+toolchain: gcc (GCC) 16.2.1 ...   # the build hosts' compilers (round start on build hosts)
 notes: stress-ng classes only    # optional, free text (--notes)
 repeats: 15                  # round repeat only: the round it submitted again
 batch: 20                    # --count only: the first round of the batch
@@ -243,8 +244,8 @@ All but `start` run without the kernel tree (`repeat` too).
   classes that showed a problem, to check a fix in a fraction of the
   lab time: `round repeat t1 --test --count 5 --boards rpi3-32,rpi3-64
   --tests stress-ng-io,stress-ng-scheduler`.
-- `round start [--boards ...] [--round N] [--test] [--skip-build] [--notes]
-  [--dry-run] [--yes]`
+- `round start [--boards ...] [--round N] [--test] [--skip-build] [--local]
+  [--notes] [--dry-run] [--yes]`
   - Before submitting: prints round, srt-build version, kernel, boards
     and the lava commands; warns and asks when the srt-build checkout
     has local changes, is behind or ahead of its upstream (`git status
@@ -266,6 +267,13 @@ All but `start` run without the kernel tree (`repeat` too).
     last durations, none when one has no last duration. A --count batch
     builds once. Then `submitting round 20: bbb, c2d, ...` per round and
     at the end `round start took 1h02m`.
+  - With build hosts (`~/.config/srt-build/builders.yml`, builders.py)
+    they build the kernels, several at a time, in the container of
+    `contrib/builder/Containerfile`; each image comes back and is
+    installed from here. A host that is off is left out, as is one with
+    other compilers than the first; with none left, uncommitted changes
+    in the kernel tree or `--local` they are built here. The build
+    hosts' times are kept apart in `build-times.json`.
   - Writes `round.yaml` (without jobs) before the first submission.
   - Runs the submissions per board through `cmd_lava` itself
     (`--skip-build`), with the round in the job context; `cmd_lava`

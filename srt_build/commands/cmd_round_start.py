@@ -16,7 +16,9 @@ and after each board. --dry-run renders every job and submits nothing.
 It first builds and installs, per board, every flavor the submissions
 use, each once, all before the first job: a failed build stops with
 nothing submitted and no round in the archive. --skip-build submits
-with the kernels installed already, as lava --skip-build does. It says
+with the kernels installed already, as lava --skip-build does. With
+build hosts configured (builders.py) the kernels are built there,
+several at a time, and installed from here; --local builds here. It says
 where the builds are: the plan, a line before and after each build
 with the count and, from the last builds' durations (build-times.json,
 progress.py), about how long is left; then the submissions and the
@@ -51,7 +53,7 @@ import sys
 import yaml
 
 
-from .. import config
+from .. import builders, config
 from ..archive import (
     RELEASE,
     TEST,
@@ -101,6 +103,9 @@ def add_parsers(sub):
         "--skip-build",
         action="store_true",
         help="don't build, submit with the kernels installed already",
+    )
+    p.add_argument(
+        "--local", action="store_true", help="build here, not on the build hosts"
     )
     p.add_argument(
         "--dry-run", action="store_true", help="render the jobs, submit nothing"
@@ -309,7 +314,7 @@ def plan(args, system_config, machine_config):
 def round_like(info, rid):
     """A new round.yaml rid like info (a batch's next round), no jobs."""
     keys = ("srt_build", "test_definitions", "kernel", "notes", "repeats",
-            "boards", "submissions", "batch", "priority")  # fmt: skip
+            "boards", "submissions", "batch", "priority", "toolchain")  # fmt: skip
     new = new_round(rid, info["lava"], **{k: info.get(k) for k in keys})
     new["jobs"] = {}
     return new
@@ -414,6 +419,53 @@ def build_board(board, subs, rid, system_config, machine_config, kernel_config,
     print(f"{board}: built {', '.join(sorted(built)) or 'nothing'}")
 
 
+def build_on_hosts(hosts, plan, rid, system_config, machine_config):
+    """Build the plan on the build hosts, install each kernel from here.
+    Returns the BuildProgress."""
+    from .cmd_install import cmd_install
+
+    def install(board, flavor, directory):
+        ctx = Context(board_args(board, {}, rid), machine_config, system_config)
+        helpers.prepare_build_for_flavor(ctx, flavor)
+        ctx.build_path = directory
+        if cmd_install(ctx):
+            raise SystemExit(f"{board} {flavor}: install failed, nothing submitted")
+
+    def files(board):
+        mc = machine_config[board]
+        return [mc[k] for k in ("image", "dtb") if mc.get(k)]
+
+    progress = BuildProgress(
+        plan,
+        build_times_path(system_config),
+        slots=min(len(plan), sum(b.parallel for b in hosts)) or 1,
+        where=" (build host)",
+    )
+    progress.announce()
+    builders.build_all(hosts, [(b, f, files(b)) for b, f in plan], install, progress)
+    return progress
+
+
+def build_kernels(args, info, system_config, machine_config, kernel_config):
+    """Build and install every kernel of the round, on the build hosts
+    if there are any, else here."""
+    boards, subs, rid = info["boards"], info["submissions"], info["round"]
+    plan = build_plan(boards, subs, rid, system_config, machine_config)
+    hosts = []
+    if not getattr(args, "local", False):
+        hosts = builders.usable_builders(builders.load_builders(system_config))
+    if hosts:
+        info["toolchain"] = hosts[0].toolchain
+        progress = build_on_hosts(hosts, plan, rid, system_config, machine_config)
+    else:
+        progress = BuildProgress(plan, build_times_path(system_config))
+        progress.announce()
+        for board in boards:
+            build_board(board, subs, rid, system_config, machine_config,
+                        kernel_config, progress)  # fmt: skip
+    print(f"built {len(progress.done)} kernels in {duration(progress.took())}")
+
+
 def dry_run(info, build, system_config, machine_config, kernel_config,
             count=1, priority=None):  # fmt: skip
     """Render every job of the round, build and submit nothing."""
@@ -455,13 +507,7 @@ def cmd_round_start(args, system_config, machine_config, kernel_config):
     helpers.ensure_lavacli_available()
     began = clock()
     if build:
-        plan = build_plan(info["boards"], subs, rid, system_config, machine_config)
-        progress = BuildProgress(plan, build_times_path(system_config))
-        progress.announce()
-        for board in info["boards"]:
-            build_board(board, subs, rid, system_config, machine_config,
-                        kernel_config, progress)  # fmt: skip
-        print(f"built {len(progress.done)} kernels in {duration(progress.took())}")
+        build_kernels(args, info, system_config, machine_config, kernel_config)
         info["started"] = now()  # the round starts with its jobs, not the build
 
     for one in each_round(archive, info, rids):

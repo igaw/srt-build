@@ -25,6 +25,14 @@ def no_metrics_config(monkeypatch, tmp_path):
     monkeypatch.setattr(victoria, "METRICS_CONFIG", str(tmp_path / "no-metrics.yml"))
 
 
+@pytest.fixture(autouse=True)
+def no_builders(monkeypatch, tmp_path):
+    """Not the user's build hosts."""
+    from srt_build import builders
+
+    monkeypatch.setattr(builders, "BUILDERS_CONFIG", str(tmp_path / "no-builders.yml"))
+
+
 @pytest.fixture
 def deleted(monkeypatch):
     """Fake Artifactorial deletion: the URLs deleted, in order."""

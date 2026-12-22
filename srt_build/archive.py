@@ -154,7 +154,8 @@ def load_round(archive, rid):
 
 # round.yaml's keys in the order of doc/ROUNDS.md; others follow.
 ORDER = (
-    "format round kind lava started srt_build test_definitions kernel notes repeats "
+    "format round kind lava started srt_build test_definitions kernel toolchain "
+    "notes repeats "
     "batch priority imported boards submissions jobs reruns reported exported"
 ).split()
 

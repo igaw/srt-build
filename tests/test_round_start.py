@@ -539,3 +539,41 @@ def test_build_progress(lab, builds, monkeypatch, capsys):
     assert "last time" not in out and f"building {n} kernels, one per" in out
     with open(times) as f:
         assert sorted(json.load(f)) == sorted(f"c2d {f}" for f in built)
+
+
+def test_build_on_hosts(lab, builds, monkeypatch, capsys):
+    """With build hosts: built there, installed from here under the
+    flavor's name, nothing built here; --local and no host: here."""
+    from srt_build import builders
+    from srt_build.commands import cmd_install
+
+    hosts = [SimpleNamespace(parallel=2, toolchain="gcc 16")]
+    installed = []
+
+    def build_all(got, plan, install, progress):
+        assert got is hosts
+        for board, flavor, files in plan:
+            assert files == ["arch/x86_64/boot/bzImage"]
+            progress.start(board, flavor, "one")
+            install(board, flavor, "/built")
+            progress.finish(board, flavor)
+
+    monkeypatch.setattr(builders, "load_builders", lambda cfg: ["configured"])
+    monkeypatch.setattr(builders, "usable_builders", lambda b: hosts if b else [])
+    monkeypatch.setattr(builders, "build_all", build_all)
+    monkeypatch.setattr(
+        cmd_install,
+        "run_cmd",
+        lambda cmd, cwd=None: (installed.append((cmd[-1], cwd)), (0, ""))[1],
+    )
+    start(lab, skip_build=False)
+    assert builds == [] and lab.submitted
+    path = "root@lava:/srv/www/htdocs/artifacts/c2d/c2d-image-rt-v6.12.117-rt23"
+    assert (path, "/built") in installed
+    assert archive.load_round(str(lab.top), "1")["toolchain"] == "gcc 16"
+    assert "c2d rt on one" in capsys.readouterr().out
+
+    installed.clear()
+    start(lab, skip_build=False, local=True)
+    assert builds and installed == []
+    assert "toolchain" not in archive.load_round(str(lab.top), "2")

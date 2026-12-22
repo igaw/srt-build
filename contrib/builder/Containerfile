@@ -1,0 +1,13 @@
+# The compilers of the build hosts (srt_build/builders.py): Fedora's gcc
+# and its cross compilers for the ARM boards, as on the maintainer's
+# machine. srt-build builds the image on a build host once and names it
+# after this file's hash: updates don't change it, a change here does.
+# To take newer compilers: a new base image digest
+# (podman pull registry.fedoraproject.org/fedora:45, podman image inspect).
+FROM registry.fedoraproject.org/fedora:45@sha256:dc0bbd41d6b4dd39a4e82d24c562976e80c5f9bd0a15ea80f3f649fc6cea824d
+RUN dnf -y --setopt=install_weak_deps=False install \
+        gcc gcc-aarch64-linux-gnu gcc-arm-linux-gnu \
+        make flex bison bc elfutils-libelf-devel openssl openssl-devel \
+        perl-interpreter python3 python3-pyyaml python3-jinja2 \
+        diffutils findutils gawk git-core hostname kmod lzop xz zstd \
+    && dnf clean all

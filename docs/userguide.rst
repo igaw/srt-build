@@ -67,6 +67,32 @@ checkout, then the current directory's, then
 The repository is public: lab host names, addresses, tokens and
 passwords stay in ``~/.config``, never in the checkout.
 
+Build hosts
+-----------
+
+``round start`` can build the kernels on other machines, several at a
+time. They are listed in ``~/.config/srt-build/builders.yml``:
+
+.. code-block:: yaml
+
+  builders:
+    - host: root@builder.lan   # for ssh, by key
+      parallel: 2              # kernels at a time (default 1)
+      jobs: 10                 # make -j of each (default: its CPUs)
+      dir: /srv/srt-build      # the default
+
+A build host needs ssh, git and podman, and about 20 GB in ``dir``. It
+gets the kernel tree's commits and tags (all of them the first time,
+which takes some minutes, then what is new) and this srt-build, and
+builds in a container with Fedora's compilers
+(``contrib/builder/Containerfile``). The kernels come back and are
+installed from here, so a build host needs no access to the lab.
+
+A build host that is off is left out. With none left, with changes in the
+kernel tree that aren't committed, or with ``--local`` the kernels are
+built on this machine as before. All build hosts of a round must have the
+same compiler versions; ``round.yaml`` keeps them (``toolchain``).
+
 Checking kernel configs
 -----------------------
 
